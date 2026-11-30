@@ -435,7 +435,7 @@ class PlayerShip:
             y=self.y,
             angle=self.angle,
             speed=24,
-            max_distance=300,
+            max_distance=600,   # в 2 раза дальше исходных 300
             base_velocity=self.velocity
         )
         new_bullet.set_sprite(bullet_sprite)

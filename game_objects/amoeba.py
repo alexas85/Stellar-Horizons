@@ -79,6 +79,10 @@ class SpaceAmoeba:
         self.absorb_slow_factor = 0.85
         self.absorb_pull = 0.2
 
+        # Обломки поглощённых кораблей (серые куски, разлетаются/растворяются в амёбе)
+        self.absorb_debris = []
+        self._prev_absorb_target_alive = True  # была ли поглощаемая цель жива в прошлый кадр
+
         # Прочность
         self.hp = 100 # позже будет 300
         self.max_hp = 100  # позже будет 300
@@ -238,6 +242,9 @@ class SpaceAmoeba:
         self.x += self.velocity_x + math.sin(self.time * 0.5) * 0.3
         self.y += self.velocity_y + math.cos(self.time * 0.7) * 0.3
 
+        # Обновляем поглощённые обломки кораблей (разлёт/растворение в амёбе)
+        self._update_absorb_debris()
+
         # Ограничение по сектору
         self.x = max(self.room_left + self.base_radius,
                      min(self.x, self.room_right - self.base_radius))
@@ -263,13 +270,24 @@ class SpaceAmoeba:
                     setattr(self.current_target.velocity, "x", vx * self.absorb_slow_factor)
                     setattr(self.current_target.velocity, "y", vy * self.absorb_slow_factor)
 
+                # наносим урон СНАЧАЛА, потом проверяем — не погиб ли корабль
                 self.current_target.take_damage(self.absorb_damage)
+
+                # если в прошлый кадр цель была жива, а после урона погибла —
+                # запускаем распад на серые куски ВНУТРИ амёбы
+                if self._prev_absorb_target_alive and getattr(self.current_target, "is_destroyed", False):
+                    self._spawn_absorb_debris(self.current_target)
+
+                self._prev_absorb_target_alive = not getattr(self.current_target, "is_destroyed", False)
 
                 if tdist > 0:
                     pull_x = (tdx / tdist) * self.absorb_pull
                     pull_y = (tdy / tdist) * self.absorb_pull
                     self.current_target.x -= pull_x
                     self.current_target.y -= pull_y
+        else:
+            # цель снаружи/мертва — сбрасываем флаг отслеживания
+            self._prev_absorb_target_alive = True
 
     def _update_death(self):
         self.death_timer += 0.016
@@ -320,6 +338,71 @@ class SpaceAmoeba:
                 'drift_x': math.cos(angle) * speed,
                 'drift_y': math.sin(angle) * speed,
             })
+
+    def _spawn_absorb_debris(self, dead_ship):
+        """Поглощённый корабль распадается на серые куски ВНУТРИ амёбы.
+
+        Куски появляются в позиции погибшего корабля (в пределах тела амёбы),
+        медленно разодятся по её объёму, уменьшаются и растворяются,
+        не выходя за пределы амёбы.
+        """
+        count = random.randint(10, 18)
+        # центр амёбы — цель кусков; ограничиваем их полёт её радиусом
+        bcx = self.x
+        bcy = self.y
+        start_r = random.uniform(0, self.base_radius * 0.15)
+        for _ in range(count):
+            ang = random.uniform(0, 2 * math.pi)
+            off = random.uniform(0, self.base_radius * 0.2)
+            self.absorb_debris.append({
+                'x': bcx + math.cos(ang) * off,
+                'y': bcy + math.sin(ang) * off,
+                'radius': random.uniform(4, 10),
+                'alpha': 255.0,
+                'fade_speed': random.uniform(55.0, 90.0),
+                'shrink_speed': random.uniform(0.03, 0.07),
+                # скорость дрейфа: куски разлетаются по амёбе, но внутри неё
+                'drift_x': math.cos(ang) * random.uniform(4.0, 9.0),
+                'drift_y': math.sin(ang) * random.uniform(4.0, 9.0),
+            })
+
+    def _update_absorb_debris(self):
+        """Обновляет дрейф, уменьшение и растворение поглощённых обломков."""
+        if not self.absorb_debris:
+            return
+        dt = 0.016
+        max_d = self.base_radius * 0.92
+        to_remove = []
+        for c in self.absorb_debris:
+            c['alpha'] -= c['fade_speed'] * dt
+            c['radius'] = max(1, c['radius'] - c['shrink_speed'])
+            # дрейф к краю амёбы, но не выходить за её радиус
+            c['x'] += c['drift_x'] * dt
+            c['y'] += c['drift_y'] * dt
+            dx = c['x'] - self.x
+            dy = c['y'] - self.y
+            dd = math.hypot(dx, dy)
+            if dd > max_d:
+                cl = max(1.0, dd)
+                c['x'] = self.x + dx / cl * max_d
+                c['y'] = self.y + dy / cl * max_d
+            if c['alpha'] <= 0 or c['radius'] < 1:
+                to_remove.append(c)
+        for c in to_remove:
+            self.absorb_debris.remove(c)
+
+    def _draw_absorb_debris(self, surface, cam_x, cam_y):
+        for c in self.absorb_debris:
+            if c['alpha'] <= 0:
+                continue
+            sx = int(c['x'] - cam_x)
+            sy = int(c['y'] - cam_y)
+            r = max(1, int(c['radius']))
+            alpha = max(0, int(c['alpha']))
+            deb_surf = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+            # серые куски с прозрачностью
+            pygame.draw.circle(deb_surf, (130, 130, 135, alpha), (r + 2, r + 2), r)
+            surface.blit(deb_surf, (sx - r - 2, sy - r - 2))
 
     def take_damage(self, amount):
         if self.death_state != "ALIVE":
@@ -451,6 +534,9 @@ class SpaceAmoeba:
             pygame.draw.circle(amoeba_surf, membrane_color, (cx, cy), membrane_r, 3)
 
         surface.blit(amoeba_surf, (draw_x - cx, draw_y - cy))
+
+        # Поглощённые обломки кораблей — поверх тела амёбы
+        self._draw_absorb_debris(surface, cam_x, cam_y)
 
         # HP бар — с затуханием
         if self.hp_bar_alpha > 0 and self.death_state == "ALIVE":

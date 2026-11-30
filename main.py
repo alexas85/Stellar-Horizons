@@ -157,6 +157,13 @@ def main():
 
     generator = WorldGenerator()
     camera = pygame.Rect(0, 0, CAMERA_WIDTH, CAMERA_HEIGHT)
+    # Отдаление камеры: мировой слой рисуется в world_surf (шире экрана),
+    # затем масштабируется вниз до размера экрана — корабль и окружение
+    # видны мельче, поле обзора шире примерно в 1.8 раза.
+    WORLD_ZOOM = 0.55                      # масштаб вывода мира на экран
+    WORLD_VIEW_W = int(round(CAMERA_WIDTH / WORLD_ZOOM))   # ширина мирового кадра
+    WORLD_VIEW_H = int(round(CAMERA_HEIGHT / WORLD_ZOOM))  # высота мирового кадра
+    world_surf = pygame.Surface((WORLD_VIEW_W, WORLD_VIEW_H))
     fire_rocket = False
     rockets = []
     debris_list = []
@@ -925,8 +932,8 @@ def main():
 
                     # 1. Если открыто меню ремонта (подменю)
                     elif repair_menu_active and repair_target_module and ui_target_wreck:
-                        wreck_sx = int(ui_target_wreck.x - camera.x)
-                        wreck_sy = int(ui_target_wreck.y - camera.y)
+                        wreck_sx = int((ui_target_wreck.x - cam_world.x) * WORLD_ZOOM)
+                        wreck_sy = int((ui_target_wreck.y - cam_world.y) * WORLD_ZOOM)
 
                         # Координаты окна ремонта (должны совпадать с отрисовкой)
                         h_base_x = wreck_sx + 280
@@ -1003,8 +1010,8 @@ def main():
 
                     # 2. Если открыто основное меню корабля (отсканировано)
                     elif ui_active and ui_target_wreck and ui_target_wreck.is_scanned:
-                        wreck_sx = int(ui_target_wreck.x - camera.x)
-                        wreck_sy = int(ui_target_wreck.y - camera.y)
+                        wreck_sx = int((ui_target_wreck.x - cam_world.x) * WORLD_ZOOM)
+                        wreck_sy = int((ui_target_wreck.y - cam_world.y) * WORLD_ZOOM)
                         h_base_x = wreck_sx + 60
                         h_base_y = wreck_sy - 80
 
@@ -1720,13 +1727,20 @@ def main():
             # чтобы управление не ощущалось «резким» из-за отставания камеры
             camera.x = target_x
             camera.y = target_y
+            # Широкая камера для отдаления: мировой кадр центрирован на игроке
+            cam_world = pygame.Rect(
+                player.x - WORLD_VIEW_W // 2,
+                player.y - WORLD_VIEW_H // 2,
+                WORLD_VIEW_W, WORLD_VIEW_H)
 
         # --- ОТРИСОВКА ---
         if player.on_planet_surface:
             screen.fill((135, 206, 235))
             player.draw(screen, camera.topleft, interaction_target=None)
         else:
-            screen.fill((0, 0, 20))
+            # Мировая сцена рисуется в world_surf в «широком» кадре,
+            # затем масштабируется вниз на экран (отдаление камеры).
+            world_surf.fill((0, 0, 20))
 
             # Параллакс звёзд
             if backgrounds and "stars" in backgrounds:
@@ -1743,7 +1757,8 @@ def main():
 
                 for x in range(-1, 2):
                     for y in range(-1, 2):
-                        screen.blit(stars, (offset_x + x * w, offset_y + y * h))
+                        world_surf.blit(stars, (offset_x + x * w + WORLD_VIEW_W // 2 - CAMERA_WIDTH // 2,
+                                                offset_y + y * h + WORLD_VIEW_H // 2 - CAMERA_HEIGHT // 2))
 
             all_objects = []
             if current_sector:
@@ -1809,20 +1824,47 @@ def main():
 
                 if hasattr(obj, 'draw'):
                     if isinstance(obj, (StaticShip, StaticPlanet, Station)):
-                        obj.draw(screen, camera, show_highlight=show_highlight)
+                        obj.draw(world_surf, cam_world, show_highlight=show_highlight)
                     else:
-                        obj.draw(screen, camera)
+                        obj.draw(world_surf, cam_world)
+
+                # Противник агрессивен к игроку — помечаем красной окружностью/контуром
+                if not getattr(obj, 'is_destroyed', False):
+                    is_aggressive = False
+                    if isinstance(obj, DestroyerShip):
+                        is_aggressive = (obj.state == 'COMBAT'
+                                         and obj.combat_target is player
+                                         and not player.is_destroyed)
+                    elif isinstance(obj, SpaceAmoeba):
+                        is_aggressive = (obj.state == 'AGGRESSIVE'
+                                         and obj.current_target is player
+                                         and not player.is_destroyed)
+                    elif isinstance(obj, CargoHauler):
+                        # транспортник убегает от игрока после обстрела
+                        is_aggressive = (getattr(obj, 'agitated', False)
+                                         and not player.is_destroyed)
+                    if is_aggressive:
+                        sx = int(obj.x - cam_world.x)
+                        sy = int(obj.y - cam_world.y)
+                        rad = getattr(obj, 'base_radius', None)
+                        if rad is None:
+                            w = obj.rect.width if hasattr(obj, 'rect') else 24
+                            rad = max(w, 24) / 2
+                        rad = int(rad) + 12
+                        ring = pygame.Surface((rad * 2 + 4, rad * 2 + 4), pygame.SRCALPHA)
+                        pygame.draw.circle(ring, (255, 40, 40, 70), (rad + 2, rad + 2), rad, 1)
+                        world_surf.blit(ring, (sx - rad - 2, sy - rad - 2))
 
             # --- ОТРИСОВКА ПРИПАРКОВАННЫХ КОРАБЛЕЙ (старые корабли игрока) ---
             # Отдельный проход: рисуем даже если соответствующий осколок пропущен
             # (управляемый игроком осколок не рисуется в цикле выше).
             for obj in all_objects:
                 if isinstance(obj, StaticShip) and obj.is_player_parked and obj.parked_sprite:
-                    psx = int(obj.parked_x - camera.x)
-                    psy = int(obj.parked_y - camera.y)
+                    psx = int(obj.parked_x - cam_world.x)
+                    psy = int(obj.parked_y - cam_world.y)
                     parked_img = obj.parked_sprite
                     parked_rect = parked_img.get_rect(center=(psx, psy))
-                    screen.blit(parked_img, parked_rect)
+                    world_surf.blit(parked_img, parked_rect)
 
             # --- ОТРИСОВКА ТРАНСПОРТНИКОВ (всегда, независимо от комнаты игрока) ---
             # Транспортники летят сквозь комнаты и не должны пропадать из виду,
@@ -1830,7 +1872,7 @@ def main():
             for h in global_haulers:
                 if h.is_destroyed:
                     continue
-                h.draw(screen, camera)
+                h.draw(world_surf, cam_world)
 
             # --- СЕРАЯ ОКРУЖНОСТЬ ВОКРУГ MOD04 АСТЕРОИДОВ ---
             if current_sector and current_sector.asteroids:
@@ -1839,9 +1881,9 @@ def main():
                             "ast_mod01")) and ast.size_px == 16:
                         dist_sq = (ast.x - player.x) ** 2 + (ast.y - player.y) ** 2
                         if dist_sq <= 150 ** 2:
-                            sx = int(ast.x - camera.x)
-                            sy = int(ast.y - camera.y)
-                            pygame.draw.circle(screen, (128, 128, 128), (sx, sy), 32, 1)
+                            sx = int(ast.x - cam_world.x)
+                            sy = int(ast.y - cam_world.y)
+                            pygame.draw.circle(world_surf, (128, 128, 128), (sx, sy), 32, 1)
 
             # --- СЕРАЯ ОКРУЖНОСТЬ ВОКРУГ ОСКОЛКОВ ---
             for debris in debris_list:
@@ -1849,37 +1891,34 @@ def main():
                     continue
                 dist_sq = (debris.x - player.x) ** 2 + (debris.y - player.y) ** 2
                 if dist_sq <= 150 ** 2:
-                    sx = int(debris.x - camera.x)
-                    sy = int(debris.y - camera.y)
-                    pygame.draw.circle(screen, (128, 128, 128), (sx, sy), 40, 1)
+                    sx = int(debris.x - cam_world.x)
+                    sy = int(debris.y - cam_world.y)
+                    pygame.draw.circle(world_surf, (128, 128, 128), (sx, sy), 40, 1)
             # --- СЕРАЯ ОКРУЖНОСТЬ ВОКРУГ КРИСТАЛЛОВ ---
             for crystal in crystals:
                 if crystal.marked_for_removal:
                     continue
                 dist_sq = (crystal.x - player.x) ** 2 + (crystal.y - player.y) ** 2
                 if dist_sq <= 150 ** 2:
-                    sx = int(crystal.x - camera.x)
-                    sy = int(crystal.y - camera.y)
-                    pygame.draw.circle(screen, (128, 128, 128), (sx, sy), 32, 1)
+                    sx = int(crystal.x - cam_world.x)
+                    sy = int(crystal.y - cam_world.y)
+                    pygame.draw.circle(world_surf, (128, 128, 128), (sx, sy), 32, 1)
 
             for bullet in player.bullets:
-                bullet.draw(screen, camera)
+                bullet.draw(world_surf, cam_world)
 
             # --- ПРИЦЕЛЬНАЯ ПОДСКАЗКА ---
             if locked_target:
-                sx = int(locked_target.x - camera.x)
-                sy = int(locked_target.y - camera.y)
-                # Прозрачная поверхность 80×80
+                sx = int(locked_target.x - cam_world.x)
+                sy = int(locked_target.y - cam_world.y)
                 reticle = pygame.Surface((80, 80), pygame.SRCALPHA)
-                # Неоновый квадрат, толщина 1px, полупрозрачный
                 pygame.draw.rect(reticle, (*HUD_NEON[:3], 120), (0, 0, 80, 80), 1)
-                # Неоновая точка в центре
                 pygame.draw.circle(reticle, (*HUD_NEON[:3], 160), (40, 40), 2)
-                screen.blit(reticle, (sx - 40, sy - 40))
+                world_surf.blit(reticle, (sx - 40, sy - 40))
 
             # --- РАКЕТЫ ---
             for rocket in rockets:
-                rocket.draw(screen, camera)
+                rocket.draw(world_surf, cam_world)
 
             # Когда создаешь ракеты (или в цикле спавна):
             for r in rockets:
@@ -1888,24 +1927,24 @@ def main():
 
             # --- ВЗРЫВЫ ---
             for exp in explosions:
-                exp.draw(screen, camera)
+                exp.draw(world_surf, cam_world)
 
             # --- ОСКОЛКИ ---
             for debris in debris_list:
-                debris.draw(screen, camera)
+                debris.draw(world_surf, cam_world)
 
             # --- КРИСТАЛЛЫ ---
             for crystal in crystals:
                 if not crystal.marked_for_removal:
-                    crystal.draw(screen, camera)
+                    crystal.draw(world_surf, cam_world)
 
             # --- ДРОНЫ ---
             for drone in drones:
-                drone.draw(screen, camera)
+                drone.draw(world_surf, cam_world)
 
             # --- ОРБИТАЛЬНЫЙ СТРАЖ ---
             for warden in warden_list:
-                warden.draw(screen, camera)
+                warden.draw(world_surf, cam_world)
 
             # --- ПУЛИ ИСТРЕБИТЕЛЯ ---
             if not paused:
@@ -1919,19 +1958,19 @@ def main():
                                 player.take_damage(bullet.damage)
                                 obj.bullets.remove(bullet)
                         for bullet in obj.bullets:
-                            bullet.draw(screen, camera)
+                            bullet.draw(world_surf, cam_world)
 
             # --- МЕНЮ ОБЛОМКА (голографические кнопки) ---
                     # Отрисовка дронов-ремонтников (ПОСЛЕ всех кораблей, но ДО UI)
             # Отрисовка дронов-ремонтников (ПОСЛЕ всех кораблей, но ДО UI)
             for rd in repair_drones:
-                rd.draw(screen, camera)
+                rd.draw(world_surf, cam_world)
 
             # Полоса прогресса ремонта (если активен дрон-ремонтник)
             h_time = pygame.time.get_ticks() / 1000.0
             for rd in repair_drones:
                 if rd.target_ship and not getattr(rd.target_ship, 'is_disassembled', False):
-                    draw_repair_progress_bar(screen, rd.target_ship, repair_drones, camera, h_time)
+                    draw_repair_progress_bar(world_surf, rd.target_ship, repair_drones, cam_world, h_time)
                     break
 
             if ui_active and ui_target_wreck:
@@ -1941,8 +1980,8 @@ def main():
                     ui_active = False
                     ui_target_wreck = None
                 else:
-                    wreck_sx = int(ui_target_wreck.x - camera.x)
-                    wreck_sy = int(ui_target_wreck.y - camera.y)
+                    wreck_sx = int((ui_target_wreck.x - cam_world.x) * WORLD_ZOOM)
+                    wreck_sy = int((ui_target_wreck.y - cam_world.y) * WORLD_ZOOM)
                     h_time = pygame.time.get_ticks() / 1000.0
                     module_buttons_rects = {}
 
@@ -2036,12 +2075,17 @@ def main():
             # --- ИСПРАВЛЕНИЕ ОТРИСОВКИ ИГРОКА ---
             # Рисуем игрока ТОЛЬКО если он НЕ на борту
             if not (player.is_boarded and player.boarded_wreck):
-                player.draw(screen, camera.topleft, interaction_target=interaction_target)
+                player.draw(world_surf, cam_world.topleft, interaction_target=interaction_target)
 
             # Если игрок на борту, мы НЕ рисуем player.
             # Но мы УЖЕ нарисовали StaticShip (wreck) в цикле all_objects выше.
             # Благодаря board_wreck(), у wreck теперь спрайт игрока (_base_sprite = player.idle_sprite).
             # Визуально это выглядит как пересадка.
+
+            # --- ОТДАЛЕНИЕ КАМЕРЫ: масштабируем мировой кадр на экран ---
+            # Все объекты мира нарисованы в world_surf (размер CAMERA × 1/WORLD_ZOOM),
+            # теперь сжимаем его до размеров экрана — корабль и окружение «отодвигаются».
+            screen.blit(pygame.transform.smoothscale(world_surf, (CAMERA_WIDTH, CAMERA_HEIGHT)), (0, 0))
 
             # --- КОНТЕКСТНОЕ МЕНЮ РЕМОНТА КОРАБЛЯ (по клавише E) ---
             if ship_repair_menu:
