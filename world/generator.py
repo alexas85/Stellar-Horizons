@@ -87,6 +87,12 @@ class WorldGenerator:
                     hx = start_x + math.cos(off_ang) * (160 + i * 40)
                     hy = start_y + math.sin(off_ang) * (160 + i * 40)
 
+                    # Замедленные транспортники в комнате (-2, -2): базовый
+                    # темп в 1.5 раза ниже, при нападении ускоряются.
+                    haul_speed_factor = 1.0
+                    if (x, y) == (-2, -2):
+                        haul_speed_factor = 1 / 1.5
+
                     hauler = CargoHauler(
                         x=hx, y=hy,
                         idle_sprite=hauler_idle,
@@ -94,6 +100,7 @@ class WorldGenerator:
                         sector_x=x, sector_y=y,
                         room_width=ROOM_WIDTH, room_height=ROOM_HEIGHT,
                         group_id=group_id,
+                        speed_factor=haul_speed_factor,
                     )
                     hauler.set_sector(sector)
                     hauler.set_destroyed_sprite(hauler_destroyed)

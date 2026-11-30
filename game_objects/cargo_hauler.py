@@ -18,16 +18,19 @@ class CargoHauler:
     """Грузовой транспортник. Не стреляет, пытается уйти от игрока."""
 
     def __init__(self, x, y, idle_sprite, movement_sprites, sector_x, sector_y,
-                 room_width, room_height, group_id=None):
+                 room_width, room_height, group_id=None, speed_factor=1.0):
         self.x = x
         self.y = y
         self.angle = 0.0
         self.velocity = pygame.math.Vector2(0, 0)
         self.angular_velocity = 0.0
 
-        # Физика — в 2 раза медленнее, чтобы игрок мог догнать
-        self.max_speed = 2.25
-        self.boosted_speed = 3.25          # скорость после обстрела
+        # Базовые скорости. Для комнаты (-2, -2) speed_factor=1/1.5 — медленнее
+        # в полтора раза; при нападении (когда agitated) скорость растёт
+        # до boosted_speed.
+        self.speed_factor = speed_factor
+        self.max_speed = 2.25 * speed_factor
+        self.boosted_speed = 3.25 * speed_factor  # скорость после обстрела
         self.max_angular_velocity = 3.0
         self.turn_acceleration = 0.3
         self.collision_force = 8.0

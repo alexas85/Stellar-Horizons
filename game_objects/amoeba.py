@@ -277,6 +277,9 @@ class SpaceAmoeba:
                 # запускаем распад на серые куски ВНУТРИ амёбы
                 if self._prev_absorb_target_alive and getattr(self.current_target, "is_destroyed", False):
                     self._spawn_absorb_debris(self.current_target)
+                    # Поглощённый корабль (например разведчик) распался на куски —
+                    # помечаем его на удаление из сектора.
+                    self.current_target.absorbed_by_amoeba = True
 
                 self._prev_absorb_target_alive = not getattr(self.current_target, "is_destroyed", False)
 

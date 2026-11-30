@@ -1618,6 +1618,13 @@ def main():
                 obj for obj in current_sector.objects
                 if not (isinstance(obj, SpaceAmoeba) and obj.fully_destroyed)
             ]
+        # Удаляем корабли, поглощённые амёбой (они распались на куски внутри неё
+        # и помечены на удаление) — например разведчик в комнате (0, 1).
+        if current_sector and current_sector.objects:
+            current_sector.objects = [
+                obj for obj in current_sector.objects
+                if not getattr(obj, "absorbed_by_amoeba", False)
+            ]
         # --- СПАВН ОРБИТАЛЬНОГО СТРАЖА В КОМНАТЕ (1, 0) ---
         if room_x == 1 and room_y == 0 and not warden_spawned and not player.on_planet_surface:
             warden_spawned = True
@@ -1797,6 +1804,19 @@ def main():
                 if hasattr(obj, 'update') and not paused:
                     if isinstance(obj, DestroyerShip):
                         obj.update(target=player)
+                        # Истребитель погиб при столкновении с астероидом
+                        # (не от ракеты) — распадается на осколки, как после
+                        # попадания ракетой.
+                        if obj.is_destroyed and destroyer_debris_sprites:
+                            debris_sprites = destroyer_debris_sprites
+                            for debris_sprite in debris_sprites:
+                                debris = ShipDebris(obj.x, obj.y, debris_sprite)
+                                debris_list.append(debris)
+                            owner_sector = getattr(obj, 'sector', None)
+                            if owner_sector is not None and obj in owner_sector.objects:
+                                owner_sector.objects.remove(obj)
+                            print("[ENEMY] Истребитель уничтожен об астероид — распался на осколки")
+                            continue
                         # Отряд возмездия: если игрок не в комнате, истребители
                         # некоторое время патрулируют, затем «улетают обратно».
                         if getattr(obj, 'retaliation_timeout', None):
