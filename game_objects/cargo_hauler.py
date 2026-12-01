@@ -262,7 +262,7 @@ class CargoHauler:
         bullet = Bullet(
             x=self.x, y=self.y,
             angle=angle,
-            speed=6.0,
+            speed=6.0 * 3,  # плазма разрывается в 3 раза быстрее (быстрее достигает цели)
             max_distance=self.plasma_range,
             base_velocity=self.velocity,
         )
@@ -313,15 +313,16 @@ class CargoHauler:
 
     def _explode_plasma(self, x, y):
         """Разрывает плазму на мелкие яркие голубые шарики (как осколки после
-        уничтожения амёбы): разлетаются и растворяются."""
+        уничтожения амёбы): разлетаются в 2 раза дальше и растворяются в 3 раза
+        быстрее."""
         for _ in range(random.randint(8, 12)):
             ang = random.uniform(0, 2 * math.pi)
-            spd = random.uniform(3.0, 7.0)
+            spd = random.uniform(3.0, 7.0) * 2  # разлёт в 2 раза больше
             self.plasma_splashes.append({
                 'x': x, 'y': y,
                 'radius': random.uniform(2.0, 4.0),
                 'alpha': 255.0,
-                'fade_speed': random.uniform(50.0, 90.0),
+                'fade_speed': random.uniform(50.0, 90.0) * 3,  # распад в 3 раза быстрее
                 'drift_x': math.cos(ang) * spd,
                 'drift_y': math.sin(ang) * spd,
             })

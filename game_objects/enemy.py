@@ -54,7 +54,7 @@ class ScoutShip:
         self.cooldown_time = 550          # мс между выстрелами
         self.amoeba_target = None          # текущая амёба
         self.amoeba_detect_range = 450     # дистанция обнаружения амёбы
-        self.amoeba_approach_dist = 150    # на таком расстоянии разворачиваемся
+        self.amoeba_approach_dist = 300    # разворачиваемся в 2 раза раньше, чтобы не лететь амёбе в пасть
         self.amoeba_retreat_dist = 400     # отступаем на эту дистанцию
         self.amoeba_retreating = False     # True = фаза отступления
         # Разведчик улетает, если амёба стоит в пучке астероидов
