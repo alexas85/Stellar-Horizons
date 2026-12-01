@@ -98,8 +98,9 @@ def main():
     bullet_sprite = None
     try:
         bullet_sprite = pygame.image.load(bullet_path).convert_alpha()
-        from game_objects.enemy import DestroyerShip
+        from game_objects.enemy import DestroyerShip, ScoutShip
         DestroyerShip.set_bullet_sprite(bullet_sprite)
+        ScoutShip.set_bullet_sprite(bullet_sprite)
         rocket_sprites = get_rocket_sprites()
         explosion_sprites = get_explosion_sprites()
         sparks_sprites = get_sparks_sprites()
@@ -116,6 +117,15 @@ def main():
         print("[WARNING] Не удалось найти выстрел. Используется заглушка.")
         bullet_sprite = pygame.Surface((16, 16))
         bullet_sprite.fill((255, 0, 0))
+
+    # Светящийся плазменный шар для ответного огня транспортников
+    plasma_size = 22
+    plasma_sprite = pygame.Surface((plasma_size, plasma_size), pygame.SRCALPHA)
+    plasma_sprite.fill((0, 0, 0, 0))
+    # Ядро — яркое свечение (голубовато-белое)
+    pygame.draw.circle(plasma_sprite, (255, 255, 255, 255), (11, 11), 4)
+    pygame.draw.circle(plasma_sprite, (140, 220, 255, 220), (11, 11), 7)
+    pygame.draw.circle(plasma_sprite, (70, 140, 255, 140), (11, 11), 10)
 
     trail_path = "assets/projectiles/trail_roket01.png"
     trail_sprite = None
@@ -1783,6 +1793,9 @@ def main():
 
                 # Обновляем все транспортники независимо от комнаты игрока
                 for h in global_haulers[:]:
+                    # Спрайт плазменного снаряда для ответного огня
+                    if h.plasma_sprite is None:
+                        h.plasma_sprite = plasma_sprite
                     h.update(target=player)
                     # Транспортник исчезает, если игрок в течение минуты его
                     # не сканировал радаром и не преследовал/не обстреливал.
@@ -1833,7 +1846,6 @@ def main():
                         obj.update(target=player)
                     else:
                         obj.update()
-                obj.update()
 
                 show_highlight = False
                 if (hasattr(obj, 'x') and hasattr(obj, 'y') and hasattr(obj, 'highlight_radius')):
@@ -1872,7 +1884,9 @@ def main():
                             rad = max(w, 24) / 2
                         rad = int(rad) + 12
                         ring = pygame.Surface((rad * 2 + 4, rad * 2 + 4), pygame.SRCALPHA)
-                        pygame.draw.circle(ring, (255, 40, 40, 70), (rad + 2, rad + 2), rad, 1)
+                        pygame.draw.circle(ring, (255, 60, 60, 255), (rad + 2, rad + 2), rad, 3)
+                        # Яркое свечение вокруг кольца — контур заметнее
+                        pygame.draw.circle(ring, (255, 140, 140, 120), (rad + 2, rad + 2), rad + 4, 1)
                         world_surf.blit(ring, (sx - rad - 2, sy - rad - 2))
 
             # --- ОТРИСОВКА ПРИПАРКОВАННЫХ КОРАБЛЕЙ (старые корабли игрока) ---

@@ -48,19 +48,36 @@ class WorldGenerator:
                     planet_sprite=planet_sprite,
                     station_sprite=station_sprite
                 )
-            # Космическая амёба в секторе (0, 1) — случайная позиция
+            # Космические амёбы в секторе (0, 1) — 2-4 штуки, случайные позиции
             if x == 0 and y == 1:
                 margin = 80  # радиус амёбы, чтобы не появлялась вплотную к стенкам
-                amoeba = SpaceAmoeba(
-                    x=random.randint(0 + margin, ROOM_WIDTH - margin),
-                    y=random.randint(ROOM_HEIGHT + margin, 2 * ROOM_HEIGHT - margin),
-                    room_left=0,
-                    room_top=ROOM_HEIGHT,
-                    room_right=ROOM_WIDTH,
-                    room_bottom=2 * ROOM_HEIGHT,
-                )
-                sector.objects.append(amoeba)
-                amoeba.set_sector(sector)
+                amoeba_count = random.randint(2, 4)
+                for _ in range(amoeba_count):
+                    # Разводим амёбы, чтобы не появлялись друг на друге
+                    ax = random.randint(0 + margin, ROOM_WIDTH - margin)
+                    ay = random.randint(ROOM_HEIGHT + margin, 2 * ROOM_HEIGHT - margin)
+                    for attempt in range(10):
+                        too_close = False
+                        for obj in sector.objects:
+                            if isinstance(obj, SpaceAmoeba):
+                                if math.hypot(ax - obj.x, ay - obj.y) < 200:
+                                    too_close = True
+                                    break
+                        if too_close:
+                            ax = random.randint(0 + margin, ROOM_WIDTH - margin)
+                            ay = random.randint(ROOM_HEIGHT + margin, 2 * ROOM_HEIGHT - margin)
+                        else:
+                            break
+                    amoeba = SpaceAmoeba(
+                        x=ax,
+                        y=ay,
+                        room_left=0,
+                        room_top=ROOM_HEIGHT,
+                        room_right=ROOM_WIDTH,
+                        room_bottom=2 * ROOM_HEIGHT,
+                    )
+                    sector.objects.append(amoeba)
+                    amoeba.set_sector(sector)
 
             # --- ТРАНСПОРТНИКИ (CargoHauler) ---
             # Спавнятся в комнате в момент, когда игрок залетает в неё.

@@ -4,10 +4,18 @@ import math
 import random
 from config import SHIP_ACCELERATION, SHIP_FRICTION, GAME_SPEED
 from game_objects.bullet import Bullet
+from game_objects.amoeba import SpaceAmoeba
 
 
 
 class ScoutShip:
+    # Спрайт пули — устанавливается из main.py
+    bullet_sprite = None
+
+    @classmethod
+    def set_bullet_sprite(cls, sprite):
+        cls.bullet_sprite = sprite
+
     def __init__(self, x, y, idle_sprite, movement_sprites, sector_x, sector_y, room_width, room_height):
         self.x = x
         self.y = y
@@ -40,6 +48,15 @@ class ScoutShip:
         self.destroyed_sprite = None
         self.combat_target = None
 
+        # --- БОЙ С АМЁБОЙ (разведчик атакует амёбу) ---
+        self.bullets = []
+        self.fire_cooldown = 0
+        self.cooldown_time = 550          # мс между выстрелами
+        self.amoeba_target = None          # текущая амёба
+        self.amoeba_detect_range = 450     # дистанция обнаружения амёбы
+        self.amoeba_approach_dist = 150    # на таком расстоянии разворачиваемся
+        self.amoeba_retreat_dist = 400     # отступаем на эту дистанцию
+        self.amoeba_retreating = False     # True = фаза отступления
 
         # Облёт препятствий
         self.obstacle_scan_range = 450  # видит астероиды дальше
@@ -192,6 +209,13 @@ class ScoutShip:
         if self.is_destroyed:
             self._drift_destroyed()
             return
+
+        # --- Обнаружение амёбы: если амёба рядом (или атакует этот разведчик
+        # или его соседей) — разведчик берёт её на прицел и вступает в бой. ---
+        self._acquire_amoeba_target()
+        if self.amoeba_target is not None:
+            self._update_amoeba_combat()
+            return
         # ... остальной код
 
         if self.state == 'PICK_NEW':
@@ -282,6 +306,171 @@ class ScoutShip:
         self._update_animation()
         self._update_rect()
 
+    def _acquire_amoeba_target(self):
+        """Ищет амёбу в пределах радиуса обнаружения. Разведчик атакует амёбу,
+        которая напала на него или его соседей, а также любую амёбу поблизости."""
+        if self.amoeba_target is not None:
+            # уже в бою — проверяем, жива ли амёба
+            amoeba = self.amoeba_target
+            if getattr(amoeba, 'fully_destroyed', False) or amoeba.death_state != "ALIVE":
+                self.amoeba_target = None
+                self.amoeba_retreating = False
+            return
+
+        if self.sector is None or not hasattr(self.sector, 'objects'):
+            return
+
+        nearest = None
+        nearest_d = self.amoeba_detect_range ** 2
+        for obj in self.sector.objects:
+            if not isinstance(obj, SpaceAmoeba):
+                continue
+            if getattr(obj, 'fully_destroyed', False) or obj.death_state != "ALIVE":
+                continue
+            # Амёба атакует этот разведчик или его соседей — агрессивно берём на прицел
+            amoeba_targets = getattr(obj, 'current_target', None)
+            hunting_us = (amoeba_targets is self)
+            if hunting_us:
+                d = 0.0
+            else:
+                dx = obj.x - self.x
+                dy = obj.y - self.y
+                d = dx * dx + dy * dy
+            # Проверяем, не атакует ли амёба соседнего разведчика
+            if not hunting_us and obj.current_target is not None and hasattr(obj.current_target, 'amoeba_detect_range'):
+                neighbor_scout = obj.current_target
+                if isinstance(neighbor_scout, ScoutShip) and neighbor_scout is not self:
+                    hunting_us = True
+                    d = 0.0
+            if hunting_us or d < nearest_d:
+                nearest_d = d
+                nearest = obj
+
+        if nearest is not None:
+            self.amoeba_target = nearest
+            self.amoeba_retreating = False
+
+    def shoot(self, target_x, target_y):
+        """Стреляет пулей в сторону цели (амёбы)."""
+        if self.bullet_sprite is None:
+            return
+        now = pygame.time.get_ticks()
+        if now < self.fire_cooldown:
+            return
+        self.fire_cooldown = now + self.cooldown_time
+        angle = math.degrees(math.atan2(target_y - self.y, target_x - self.x))
+        new_bullet = Bullet(
+            x=self.x, y=self.y,
+            angle=angle,
+            speed=8.0,
+            max_distance=450,
+            base_velocity=self.velocity
+        )
+        new_bullet.set_sprite(self.bullet_sprite)
+        new_bullet.damage = 6
+        self.bullets.append(new_bullet)
+
+    def _update_bullets(self, target):
+        """Обновляет пули разведчика, проверяет попадание в амёбу."""
+        if not self.bullets:
+            return
+        for b in self.bullets[:]:
+            b.update()
+            hit = False
+            if target is not None:
+                tr = pygame.Rect(0, 0, target.rect.width, target.rect.height)
+                tr.center = (int(target.x), int(target.y))
+                if b.rect.colliderect(tr):
+                    target.take_damage(b.damage)
+                    hit = True
+            if hit or not b.is_active():
+                self.bullets.remove(b)
+
+    def _update_amoeba_combat(self):
+        """Боевой манёвр против амёбы: подлёт → стрельба → разворот на близкой
+        дистанции → отход на 400px → возврат, пока амёба не уничтожена."""
+        amoeba = self.amoeba_target
+        if amoeba is None:
+            self._amoeba_combat_done()
+            return
+        if getattr(amoeba, 'fully_destroyed', False) or amoeba.death_state != "ALIVE":
+            self.amoeba_target = None
+            self.amoeba_retreating = False
+            self.state = 'PICK_NEW'
+            return
+
+        dx = amoeba.x - self.x
+        dy = amoeba.y - self.y
+        dist = math.hypot(dx, dy)
+        target_angle = math.degrees(math.atan2(dy, dx))
+
+        # Стреляем в амёбу
+        self.shoot(amoeba.x, amoeba.y)
+
+        if self.amoeba_retreating:
+            # Фаза отступления: летим прочь от амёбы, пока не удалимся на 400px,
+            # затем снова атакуем.
+            if dist >= self.amoeba_retreat_dist:
+                self.amoeba_retreating = False
+            retreat_angle = math.degrees(math.atan2(-dy, -dx))
+            self.rotate_towards(retreat_angle)
+            rad = math.radians(self.angle)
+            direction = pygame.math.Vector2(math.cos(rad), math.sin(rad))
+            self.velocity += direction * (SHIP_ACCELERATION * GAME_SPEED)
+            if self.velocity.length() > self.max_speed:
+                self.velocity.scale_to_length(self.max_speed)
+            self.is_thrusting = True
+        else:
+            # Фаза атаки: летим к амёбе, стреляя. На близкой дистанции
+            # разворачиваемся и отходим.
+            self.rotate_towards(target_angle)
+            rad = math.radians(self.angle)
+            direction = pygame.math.Vector2(math.cos(rad), math.sin(rad))
+            self.velocity += direction * (SHIP_ACCELERATION * GAME_SPEED)
+            if self.velocity.length() > self.max_speed:
+                self.velocity.scale_to_length(self.max_speed)
+            self.is_thrusting = True
+            if dist <= self.amoeba_approach_dist:
+                self.amoeba_retreating = True
+
+        # Трение и движение
+        self.velocity *= SHIP_FRICTION
+        self.angular_velocity *= 0.95
+        if abs(self.angular_velocity) < 0.01:
+            self.angular_velocity = 0.0
+        self.x += self.velocity.x
+        self.y += self.velocity.y
+
+        # Облёт астероидов в бою
+        if self.sector is not None and hasattr(self.sector, 'asteroids'):
+            scout_rect = pygame.Rect(0, 0, self.rect.width, self.rect.height)
+            scout_rect.center = (int(self.x), int(self.y))
+            for ast in self.sector.asteroids:
+                if ast.marked_for_removal:
+                    continue
+                if scout_rect.colliderect(ast.rect):
+                    self.velocity = pygame.math.Vector2(0, 0)
+                    self.apply_impulse_to(ast, self.collision_force)
+                    break
+
+        # Границы комнаты
+        self.x = max(self.room_left, min(self.x, self.room_right))
+        self.y = max(self.room_top, min(self.y, self.room_bottom))
+
+        self.angle += self.angular_velocity
+        if self.angle > 360:
+            self.angle -= 360
+        elif self.angle < 0:
+            self.angle += 360
+
+        self._update_bullets(amoeba)
+        self._update_animation()
+        self._update_rect()
+
+    def _amoeba_combat_done(self):
+        self.amoeba_target = None
+        self.amoeba_retreating = False
+
     def _update_animation(self):
         STOP_THRESHOLD = 0.15
         speed = self.velocity.length()
@@ -314,6 +503,9 @@ class ScoutShip:
         rotated = pygame.transform.rotate(self.original_image, -self.angle)
         rect = rotated.get_rect(center=(int(draw_x), int(draw_y)))
         surface.blit(rotated, rect)
+        # Пули разведчика (бой с амёбой)
+        for b in self.bullets:
+            b.draw(surface, camera)
 
     def set_destroyed_sprite(self, sprite):
         self.destroyed_sprite = sprite

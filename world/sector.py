@@ -170,7 +170,7 @@ class Sector:
                     )
                     self.asteroids.append(new_asteroid)
 
-            # --- РАЗВЕДЧИК В КОМНАТЕ (0, 1) ---
+            # --- РАЗВЕДЧИКИ В КОМНАТЕ (0, 1) ---
             if self.x == 0 and self.y == 1:
                 from game_objects.enemy import ScoutShip
                 from sprites import get_scout_sprites, get_scout_destroyed_sprite
@@ -181,21 +181,27 @@ class Sector:
                 start_x = self.x * ROOM_WIDTH + ROOM_WIDTH // 2
                 start_y = self.y * ROOM_HEIGHT + ROOM_HEIGHT // 2
 
-                scout = ScoutShip(
-                    x=start_x,
-                    y=start_y,
-                    idle_sprite=scout_idle,
-                    movement_sprites=scout_anim,
-                    sector_x=self.x,
-                    sector_y=self.y,
-                    room_width=ROOM_WIDTH,
-                    room_height=ROOM_HEIGHT
-                )
-                scout.set_sector(self)
-                scout.set_sector(self)
-                scout.set_destroyed_sprite(scout_destroyed)
-                self.objects.append(scout)
-                print(f"[DEBUG] Разведчик добавлен в комнату ({self.x}, {self.y})")
+                # 3-6 разведчиков, разводим по комнате
+                scout_count = random.randint(3, 6)
+                for si in range(scout_count):
+                    off_ang = si * (2 * math.pi / scout_count)
+                    sx = start_x + math.cos(off_ang) * random.randint(120, 300)
+                    sy = start_y + math.sin(off_ang) * random.randint(120, 300)
+
+                    scout = ScoutShip(
+                        x=sx,
+                        y=sy,
+                        idle_sprite=scout_idle,
+                        movement_sprites=scout_anim,
+                        sector_x=self.x,
+                        sector_y=self.y,
+                        room_width=ROOM_WIDTH,
+                        room_height=ROOM_HEIGHT
+                    )
+                    scout.set_sector(self)
+                    scout.set_destroyed_sprite(scout_destroyed)
+                    self.objects.append(scout)
+                print(f"[DEBUG] {scout_count} разведчиков добавлено в комнату ({self.x}, {self.y})")
             self.is_generated = True
             print(f"[DEBUG] Комната (0,1): сгенерировано {len(self.asteroids)} астероидов в пучке R=400")
             return

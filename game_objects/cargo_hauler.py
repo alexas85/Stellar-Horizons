@@ -12,6 +12,7 @@ import random
 import pygame
 
 from config import SHIP_ACCELERATION, SHIP_FRICTION, ROOM_WIDTH, ROOM_HEIGHT
+from game_objects.bullet import Bullet
 
 
 class CargoHauler:
@@ -30,7 +31,9 @@ class CargoHauler:
         # до boosted_speed.
         self.speed_factor = speed_factor
         self.max_speed = 2.25 * speed_factor
-        self.boosted_speed = 3.25 * speed_factor  # скорость после обстрела
+        # Скорость при нападении: базовая возрастает в 1.5 раза
+        self.boost_multiplier = 1.5
+        self.boosted_speed = self.max_speed * self.boost_multiplier  # скорость после обстрела
         self.max_angular_velocity = 3.0
         self.turn_acceleration = 0.3
         self.collision_force = 8.0
@@ -89,6 +92,13 @@ class CargoHauler:
 
         # Флаг «был ли обстрелян» — при первом обстреле ускоряемся
         self.agitated = False
+
+        # Плазменная защита: массив пуль и спрайт (устанавливается из main.py)
+        self.bullets = []
+        self.plasma_sprite = None
+        self.plasma_cooldown = 0
+        self.plasma_cooldown_time = 700   # мс между выстрелами
+        self.plasma_range = 600           # дистанция ответного огня
 
         # Состояние побега после потери товарища
         self.fleeing = False      # True, когда транспортник спасается бегством
@@ -200,20 +210,26 @@ class CargoHauler:
             if dist < 600:
                 self.mark_attention()
 
-        # Если цель (игрок) в поле зрения и по нам стреляли — стараемся уйти
+        # Если цель (игрок) в поле зрения и по нам стреляли — стараемся уйти,
+        # одновременно отстреливаясь плазменными шарами в сторону нападающего.
         if target is not None and self.agitated and not target.is_destroyed:
-            if dist < 600:
+            if dist < self.plasma_range:
+                # Скорость при нападении: базовая × 1.5
+                self.current_speed = self.boosted_speed
+                # Отстрел плазмой в сторону нападающего (независимо от курса полёта)
+                self._shoot_plasma(target.x, target.y)
                 # Курс прочь от игрока
                 flee_angle = math.degrees(math.atan2(-dy, -dx))
                 self.rotate_towards(flee_angle)
-                self.current_speed = self.boosted_speed
                 self._trust_move(flee_angle)
                 self.is_thrusting = True
                 self._finish_motion()
+                self._update_bullets(target)
                 return
 
         # Нормальное движение: летим по постоянному курсу, облетая препятствия
         self._normal_flight()
+        self._update_bullets(target)
 
     def _normal_flight(self):
         # Базовый курс — постоянное направление (для группы — общий курс группы)
@@ -228,6 +244,28 @@ class CargoHauler:
         self.is_thrusting = True
         self._finish_motion()
 
+    def _shoot_plasma(self, target_x, target_y):
+        """Стреляет плазменным шаром в сторону нападающего. Выстрелы светятся
+        (светлый спрайт), летят к цели независимо от курса корабля."""
+        if self.plasma_sprite is None:
+            return
+        now = pygame.time.get_ticks()
+        if now < self.plasma_cooldown:
+            return
+        self.plasma_cooldown = now + self.plasma_cooldown_time
+        # Угол прямо на нападающего
+        angle = math.degrees(math.atan2(target_y - self.y, target_x - self.x))
+        bullet = Bullet(
+            x=self.x, y=self.y,
+            angle=angle,
+            speed=6.0,
+            max_distance=self.plasma_range,
+            base_velocity=self.velocity,
+        )
+        bullet.set_sprite(self.plasma_sprite)
+        bullet.damage = 8
+        self.bullets.append(bullet)
+
     def _trust_move(self, angle):
         rad = math.radians(angle)
         direction = pygame.math.Vector2(math.cos(rad), math.sin(rad))
@@ -241,6 +279,22 @@ class CargoHauler:
         # а позиции расходим в спавне; здесь поддерживаем дистанцию слабой
         # коррекцией, чтобы не разлетались.
         return base_angle
+
+    def _update_bullets(self, target):
+        """Обновляет плазменные пули транспортника: движутся, попадают в игрока, гаснут."""
+        if not self.bullets:
+            return
+        for b in self.bullets[:]:
+            b.update()
+            hit = False
+            if target is not None and not target.is_destroyed:
+                tr = pygame.Rect(0, 0, target.rect.width, target.rect.height)
+                tr.center = (int(target.x), int(target.y))
+                if b.rect.colliderect(tr):
+                    target.take_damage(b.damage)
+                    hit = True
+            if hit or not b.is_active():
+                self.bullets.remove(b)
 
     def _finish_motion(self):
         self.velocity *= SHIP_FRICTION
@@ -374,3 +428,6 @@ class CargoHauler:
         rotated = pygame.transform.rotate(self.original_image, -self.angle)
         rect = rotated.get_rect(center=(int(draw_x), int(draw_y)))
         surface.blit(rotated, rect)
+        # Плазменные выстрелы — светящиеся шары над кораблём
+        for b in self.bullets:
+            b.draw(surface, camera)
