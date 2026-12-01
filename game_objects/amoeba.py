@@ -533,8 +533,9 @@ class SpaceAmoeba:
         if self.absorbing and self.death_state == "ALIVE":
             pulse = math.sin(self.time * 5) * 0.5 + 0.5
             membrane_r = int(self.absorb_radius * (0.7 + pulse * 0.15))
-            membrane_color = (200, 40, 40, int(60 + pulse * 60))
-            pygame.draw.circle(amoeba_surf, membrane_color, (cx, cy), membrane_r, 3)
+            # Красное свечение амёбы смягчено: ниже яркость и прозрачность
+            membrane_color = (180, 80, 80, int(40 + pulse * 40))
+            pygame.draw.circle(amoeba_surf, membrane_color, (cx, cy), membrane_r, 2)
 
         surface.blit(amoeba_surf, (draw_x - cx, draw_y - cy))
 

@@ -58,8 +58,48 @@ def draw_hud(screen, player, font, resource_surfaces, start_x, y_offset=20):
         x += 60
 
 
+def _make_sound(mode, seconds=0.12, freq=440):
+    """Синтезирует простой звуковой эффект без внешних файлов.
+    mode: 'shoot', 'hit', 'boom'. Возвращает pygame.mixer.Sound или None."""
+    try:
+        import array
+        rate = 22050
+        n = int(rate * seconds)
+        buf = array.array('h', [0]) * n
+        for i in range(n):
+            t = i / rate
+            if mode == 'shoot':
+                # короткий 'писк' восходящего тона — выстрел
+                v = int(12000 * (1 - i / n) * 1.0) if (i % 4 < 2) else 0
+                # низкоамплитудный шум
+                v = int((v + (2000 if (i % 7 < 3) else 0)) * (1 - i / n))
+            elif mode == 'hit':
+                # короткий глухой удар
+                env = (1 - i / n) ** 2
+                v = int(9000 * env * (0.5 + 0.5 * (1 if i % 5 < 2 else -1)))
+            else:  # boom
+                env = (1 - i / n) ** 3
+                v = int(15000 * env)
+            buf[i] = max(-32000, min(32000, v))
+        snd = pygame.mixer.Sound(buffer=buf)
+        return snd
+    except Exception:
+        return None
+
+
 def main():
     pygame.init()
+    # Аудио (если устройство доступно) — звук выстрелов, столкновений и взрывов
+    try:
+        pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=256)
+        audio_ok = True
+    except Exception:
+        audio_ok = False
+    sfx = {}
+    if audio_ok:
+        sfx['shoot'] = _make_sound('shoot', 0.10, 700)
+        sfx['hit'] = _make_sound('hit', 0.08, 120)
+        sfx['boom'] = _make_sound('boom', 0.25, 60)
     screen = pygame.display.set_mode((CAMERA_WIDTH, CAMERA_HEIGHT))
     pygame.display.set_caption('Stellar Horizons - Asteroid Belt')
     clock = pygame.time.Clock()
@@ -1125,8 +1165,12 @@ def main():
             if keys[pygame.K_SPACE]:
                 if hasattr(active_ship, 'shoot'):
                     active_ship.shoot(bullet_sprite)
+                    if sfx.get('shoot'):
+                        sfx['shoot'].play()
                 elif active_ship == player:
                     player.shoot(bullet_sprite)
+                    if sfx.get('shoot'):
+                        sfx['shoot'].play()
 
             # Выход из обломка (клавиша E)
             if player.is_boarded and player.boarded_wreck:
@@ -1453,6 +1497,8 @@ def main():
 
 
         if hit_asteroid:
+            if sfx.get('hit'):
+                sfx['hit'].play()
             # --- ЕДИНАЯ ФИЗИКА СТОЛКНОВЕНИЙ ДЛЯ ВСЕХ АСТЕРОИДОВ ---
             momentum_x = player.last_vx * player_mass
             momentum_y = player.last_vy * player_mass
@@ -1487,6 +1533,8 @@ def main():
                         if bullet in player.bullets:
                             player.bullets.remove(bullet)
                             explosions.append(Explosion(bullet.x, bullet.y, sparks_sprites))
+                            if sfx.get('hit'):
+                                sfx['hit'].play()
 
                         if ast.hp <= 0:
                             ast.marked_for_removal = True
@@ -1532,6 +1580,8 @@ def main():
                 ex = rocket.x + math.cos(rad) * 20
                 ey = rocket.y + math.sin(rad) * 20
                 explosions.append(Explosion(ex, ey, explosion_sprites))
+                if sfx.get('boom'):
+                    sfx['boom'].play()
 
                 target = rocket.target
                 was_destroyed = target.is_destroyed
@@ -1690,6 +1740,8 @@ def main():
             # Уничтожение стража — взрыв + удаление
             if warden.is_destroyed:
                 explosions.append(Explosion(warden.x, warden.y, explosion_sprites))
+                if sfx.get('boom'):
+                    sfx['boom'].play()
 
                 # Спавним 19 осколков Орбитального Стража
                 if orbital_warden_debris_sprites:
@@ -1884,9 +1936,9 @@ def main():
                             rad = max(w, 24) / 2
                         rad = int(rad) + 12
                         ring = pygame.Surface((rad * 2 + 4, rad * 2 + 4), pygame.SRCALPHA)
-                        pygame.draw.circle(ring, (255, 60, 60, 255), (rad + 2, rad + 2), rad, 3)
-                        # Яркое свечение вокруг кольца — контур заметнее
-                        pygame.draw.circle(ring, (255, 140, 140, 120), (rad + 2, rad + 2), rad + 4, 1)
+                        pygame.draw.circle(ring, (255, 90, 90, 200), (rad + 2, rad + 2), rad, 2)
+                        # Мягкое свечение вокруг кольца
+                        pygame.draw.circle(ring, (255, 170, 170, 80), (rad + 2, rad + 2), rad + 4, 1)
                         world_surf.blit(ring, (sx - rad - 2, sy - rad - 2))
 
             # --- ОТРИСОВКА ПРИПАРКОВАННЫХ КОРАБЛЕЙ (старые корабли игрока) ---
@@ -1990,6 +2042,8 @@ def main():
                                 obj.bullets.remove(bullet)
                             elif bullet.rect.colliderect(player.rect):
                                 player.take_damage(bullet.damage)
+                                if sfx.get('hit'):
+                                    sfx['hit'].play()
                                 obj.bullets.remove(bullet)
                         for bullet in obj.bullets:
                             bullet.draw(world_surf, cam_world)
