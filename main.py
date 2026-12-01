@@ -106,8 +106,8 @@ def _load_sfx():
         'boom2': 'explosion2.ogg',
         'boom_low': 'explosion_low.ogg',
         'amoeba': 'amoeba.ogg',
+        'amoeba_move': 'amoeba.ogg',
         'rocket': 'rocket_thrust.ogg',
-        'engine': 'engine.ogg',
         'collect': 'collect.ogg',
         'ui_click': 'ui_click.ogg',
         'game_over': 'game_over.ogg',
@@ -121,6 +121,18 @@ def _load_sfx():
         except Exception:
             pass
     return sfx
+
+
+def _play_distance(sfx, key, x, y, player, max_dist=1400.0):
+    """Воспроизводит звук с громкостью, зависящей от расстояния до корабля
+    игрока: чем ближе источник к игроку, тем громче. Не слушает, если далеко."""
+    snd = (sfx or {}).get(key)
+    if snd is None:
+        return
+    dist = math.hypot(x - player.x, y - player.y) if player else 0.0
+    volume = 0.6 * (1.0 - min(dist / max_dist, 1.0))
+    snd.set_volume(volume)
+    snd.play()
 
 
 def main():
@@ -873,6 +885,7 @@ def main():
     game_over_start_time = 0    # время начала отсчёта
     screen_dim_alpha = 0         # прозрачность затемнения
     show_intro = True            # показываем сюжетное интро при старте
+    amoeba_sound_times = {}       # дроссель звука движения амёб
 
 
     while running:
@@ -1190,8 +1203,6 @@ def main():
                 active_ship.rotate(1)
             if keys[pygame.K_UP] or keys[pygame.K_w]:
                 active_ship.accelerate()
-                if sfx.get('engine'):
-                    sfx['engine'].play()
 
             # Стрельба (важно: метод shoot должен быть у обоих классов!)
             # Если у StaticShip нет метода shoot, скопируй логику из PlayerShip или оставь только для игрока
@@ -1199,11 +1210,11 @@ def main():
                 if hasattr(active_ship, 'shoot'):
                     active_ship.shoot(bullet_sprite)
                     if sfx.get('shoot'):
-                        sfx['shoot'].play()
+                        _play_distance(sfx, 'shoot', player.x, player.y, player)
                 elif active_ship == player:
                     player.shoot(bullet_sprite)
                     if sfx.get('shoot'):
-                        sfx['shoot'].play()
+                        _play_distance(sfx, 'shoot', player.x, player.y, player)
 
             # Выход из обломка (клавиша E)
             if player.is_boarded and player.boarded_wreck:
@@ -1511,7 +1522,7 @@ def main():
                 rocket.set_sprites(rocket_sprites)
                 rockets.append(rocket)
                 if sfx.get('rocket'):
-                    sfx['rocket'].play()
+                    _play_distance(sfx, 'rocket', player.x, player.y, player)
 
         # ВАЖНО: Вызываем update игрока, передавая список объектов.
         hit_asteroid = player.update(world_objects=check_objects)
@@ -1535,7 +1546,7 @@ def main():
 
         if hit_asteroid:
             if sfx.get('hit'):
-                sfx['hit'].play()
+                _play_distance(sfx, 'hit', hit_asteroid.x, hit_asteroid.y, player)
             # --- ЕДИНАЯ ФИЗИКА СТОЛКНОВЕНИЙ ДЛЯ ВСЕХ АСТЕРОИДОВ ---
             momentum_x = player.last_vx * player_mass
             momentum_y = player.last_vy * player_mass
@@ -1571,7 +1582,7 @@ def main():
                             player.bullets.remove(bullet)
                             explosions.append(Explosion(bullet.x, bullet.y, sparks_sprites))
                             if sfx.get('hit'):
-                                sfx['hit'].play()
+                                _play_distance(sfx, 'hit', bullet.x, bullet.y, player)
 
                         if ast.hp <= 0:
                             ast.marked_for_removal = True
@@ -1597,7 +1608,7 @@ def main():
                     if bullet.rect.colliderect(obj.rect):
                         hit_target = obj
                         if isinstance(obj, SpaceAmoeba) and sfx.get('amoeba'):
-                            sfx['amoeba'].play()
+                            _play_distance(sfx, 'amoeba', obj.x, obj.y, player)
                         was_destroyed = hit_target.is_destroyed
                         hit_target.take_damage(bullet.damage)
                         if bullet in player.bullets:
@@ -1620,7 +1631,7 @@ def main():
                 ey = rocket.y + math.sin(rad) * 20
                 explosions.append(Explosion(ex, ey, explosion_sprites))
                 if sfx.get('boom'):
-                    sfx['boom'].play()
+                    _play_distance(sfx, 'boom', ex, ey, player)
 
                 target = rocket.target
                 was_destroyed = target.is_destroyed
@@ -1780,7 +1791,7 @@ def main():
             if warden.is_destroyed:
                 explosions.append(Explosion(warden.x, warden.y, explosion_sprites))
                 if sfx.get('boom'):
-                    sfx['boom'].play()
+                    _play_distance(sfx, 'boom', warden.x, warden.y, player)
 
                 # Спавним 19 осколков Орбитального Стража
                 if orbital_warden_debris_sprites:
@@ -1935,6 +1946,15 @@ def main():
                                     print(f"[HAULER] Отряд улетел из комнаты ({obj.room_left // ROOM_WIDTH}, {obj.room_top // ROOM_HEIGHT}) — игрока нет")
                     elif isinstance(obj, SpaceAmoeba):
                         obj.update(target=player)
+                        # Звук движения амёбы: периодический, громкость по расстоянию
+                        if sfx.get('amoeba_move') and not obj.fully_destroyed:
+                            speed = math.hypot(getattr(obj, 'velocity_x', 0.0),
+                                               getattr(obj, 'velocity_y', 0.0))
+                            now_ms = pygame.time.get_ticks()
+                            last = amoeba_sound_times.get(id(obj), 0)
+                            if speed > 0.05 and (now_ms - last) > 600:
+                                amoeba_sound_times[id(obj)] = now_ms
+                                _play_distance(sfx, 'amoeba_move', obj.x, obj.y, player)
                     else:
                         obj.update()
 
@@ -2082,7 +2102,7 @@ def main():
                             elif bullet.rect.colliderect(player.rect):
                                 player.take_damage(bullet.damage)
                                 if sfx.get('hit'):
-                                    sfx['hit'].play()
+                                    _play_distance(sfx, 'hit', player.x, player.y, player)
                                 obj.bullets.remove(bullet)
                         for bullet in obj.bullets:
                             bullet.draw(world_surf, cam_world)
