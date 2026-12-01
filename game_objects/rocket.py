@@ -115,6 +115,11 @@ class Rocket:
                 return True
         return False
 
+    def target_lost(self):
+        """True, если цель уничтожена или исчезла — ракета должна прекратить
+        полёт и быть удалена (вместе со звуком), а не лететь до конца."""
+        return (self.target is not None and self.target.is_destroyed)
+
     def draw(self, surface, camera):
         cam_x, cam_y = camera.x, camera.y
         draw_x = self.x - cam_x

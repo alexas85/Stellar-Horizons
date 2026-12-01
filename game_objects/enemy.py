@@ -84,6 +84,8 @@ class ScoutShip:
         # Ссылка на сектор — для проверки коллизий с астероидами
         self.sector = None
 
+        self.collided_this_frame = False   # флаг столкновения с астероидом
+
 
         self._update_rect()
 
@@ -211,6 +213,7 @@ class ScoutShip:
                 self.angular_velocity -= self.turn_acceleration
 
     def update(self, dt_ms=0, target=None):
+        self.collided_this_frame = False
         if self.is_destroyed:
             self._drift_destroyed()
             return
@@ -224,6 +227,9 @@ class ScoutShip:
         # ... остальной код
 
         if self.state == 'PICK_NEW':
+            # Уже выпущенные пули (от боя с амёбой) должны продолжать лететь
+            # и истечь, а не замереть на месте.
+            self._update_bullets(None)
             self.pick_new_target()
             return
 
@@ -293,6 +299,7 @@ class ScoutShip:
                     self.velocity = pygame.math.Vector2(0, 0)
                     self.is_thrusting = False
                     self.apply_impulse_to(ast, self.collision_force)
+                    self.collided_this_frame = True
                     # Путь заблокирован — выбираем новую точку
                     self.state = 'PICK_NEW'
                     break
@@ -310,6 +317,9 @@ class ScoutShip:
 
         self._update_animation()
         self._update_rect()
+        # Пули (если остались после боя с амёбой) должны продолжать лететь
+        # и истечь, а не замереть на месте.
+        self._update_bullets(None)
 
     def _acquire_amoeba_target(self):
         """Ищет амёбу в пределах радиуса обнаружения. Разведчик атакует амёбу,
@@ -416,6 +426,9 @@ class ScoutShip:
             self._amoeba_combat_done()
             return
         if getattr(amoeba, 'fully_destroyed', False) or amoeba.death_state != "ALIVE":
+            # Амёба уничтожена: выпущенные пули должны продолжить лететь
+            # и истечь (а не замереть на месте), поэтому обновляем их без цели.
+            self._update_bullets(None)
             self.amoeba_target = None
             self.amoeba_retreating = False
             self.state = 'PICK_NEW'
@@ -450,7 +463,14 @@ class ScoutShip:
         elif not self.amoeba_retreating:
             # Фаза атаки: летим к амёбе, стреляя. На близкой дистанции
             # разворачиваемся и отходим.
-            self.shoot(amoeba.x, amoeba.y)
+            # Стреляем, только если нос корабля повёрнут на цель (как у игрока).
+            angle_diff = target_angle - self.angle
+            while angle_diff > 180:
+                angle_diff -= 360
+            while angle_diff < -180:
+                angle_diff += 360
+            if abs(angle_diff) < 30:
+                self.shoot(amoeba.x, amoeba.y)
             self.rotate_towards(target_angle)
             rad = math.radians(self.angle)
             direction = pygame.math.Vector2(math.cos(rad), math.sin(rad))
@@ -504,6 +524,7 @@ class ScoutShip:
                 if scout_rect.colliderect(ast.rect):
                     self.velocity = pygame.math.Vector2(0, 0)
                     self.apply_impulse_to(ast, self.collision_force)
+                    self.collided_this_frame = True
                     break
 
         # Границы комнаты
@@ -602,6 +623,7 @@ class ScoutShip:
                 if ast.marked_for_removal:
                     continue
                 if scout_rect.colliderect(ast.rect):
+                    self.collided_this_frame = True
                     # Уничтоженный корабль всё ещё толкает астероиды
                     self.apply_impulse_to(ast, self.collision_force)
                     # И получает отскок сам
@@ -673,6 +695,7 @@ class DestroyerShip(ScoutShip):
 
     def update(self, dt_ms=0, target=None):
         """Обновление с боевой логикой. target — объект игрока (или None)."""
+        self.collided_this_frame = False
         if self.is_destroyed:
             self._drift_destroyed()
             return
@@ -787,6 +810,7 @@ class DestroyerShip(ScoutShip):
                 if ast.marked_for_removal:
                     continue
                 if scout_rect.colliderect(ast.rect):
+                    self.collided_this_frame = True
                     self.velocity = pygame.math.Vector2(0, 0)
                     self.is_thrusting = False
                     self.apply_impulse_to(ast, self.collision_force)

@@ -77,6 +77,9 @@ class WardenShip:
         # Сектор
         self.sector = None
 
+        # Флаг столкновения с астероидом за текущий кадр (для звука impact)
+        self.collided_this_frame = False
+
         # Кэш кластеров для отрисовки DEBUG
         self._cached_clusters = []
         self._cached_belt = None
@@ -298,6 +301,8 @@ class WardenShip:
             if not self._capsule_circle_collide(ast.x, ast.y, ast_radius):
                 continue
 
+            self.collided_this_frame = True
+
             dx = ast.x - self.x
             dy = ast.y - self.y
             dist = math.hypot(dx, dy)
@@ -352,6 +357,7 @@ class WardenShip:
                 self.angular_velocity -= self.turn_step
 
     def update(self, camera_rect=None):
+        self.collided_this_frame = False
         self._check_obstacles_ahead()
         self._handle_asteroid_collisions()
 

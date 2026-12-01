@@ -100,8 +100,10 @@ def _load_sfx():
     mapping = {
         'shoot': 'laser.ogg',
         'shoot_small': 'laser_small.ogg',
+        'laser1': 'laser1.ogg',
         'hit': 'impact_asteroid.ogg',
         'hit_ship': 'impact_ship.ogg',
+        'impact': 'impactMining_000.ogg',
         'boom': 'explosion1.ogg',
         'boom2': 'explosion2.ogg',
         'boom_low': 'explosion_low.ogg',
@@ -110,7 +112,7 @@ def _load_sfx():
         'rocket': 'rocket_thrust.ogg',
         'collect': 'collect.ogg',
         'ui_click': 'ui_click.ogg',
-        'game_over': 'game_over.ogg',
+        'game_over': 'lowThreeTone.ogg',
     }
     for key, fname in mapping.items():
         path = os.path.join(base_dir, fname)
@@ -886,6 +888,7 @@ def main():
     screen_dim_alpha = 0         # прозрачность затемнения
     show_intro = True            # показываем сюжетное интро при старте
     amoeba_sound_times = {}       # дроссель звука движения амёб
+    rocket_sfx_channels = {}      # {id(ракеты): pygame.mixer.Channel} звук полёта ракеты
 
 
     while running:
@@ -1521,8 +1524,11 @@ def main():
                 )
                 rocket.set_sprites(rocket_sprites)
                 rockets.append(rocket)
+                # Звук полёта ракеты: играет на отдельном канале, чтобы можно
+                # было остановить его при уничтожении ракеты (взрыве/исчерпании).
                 if sfx.get('rocket'):
-                    _play_distance(sfx, 'rocket', player.x, player.y, player)
+                    ch = sfx['rocket'].play()
+                    rocket_sfx_channels[id(rocket)] = ch
 
         # ВАЖНО: Вызываем update игрока, передавая список объектов.
         hit_asteroid = player.update(world_objects=check_objects)
@@ -1545,8 +1551,8 @@ def main():
 
 
         if hit_asteroid:
-            if sfx.get('hit'):
-                _play_distance(sfx, 'hit', hit_asteroid.x, hit_asteroid.y, player)
+            if sfx.get('impact'):
+                _play_distance(sfx, 'impact', hit_asteroid.x, hit_asteroid.y, player)
             # --- ЕДИНАЯ ФИЗИКА СТОЛКНОВЕНИЙ ДЛЯ ВСЕХ АСТЕРОИДОВ ---
             momentum_x = player.last_vx * player_mass
             momentum_y = player.last_vy * player_mass
@@ -1671,8 +1677,14 @@ def main():
                         if isinstance(target, CargoHauler) and target in generator.haulers:
                             generator.haulers.remove(target)
 
+                ch = rocket_sfx_channels.pop(id(rocket), None)
+                if ch is not None:
+                    ch.stop()
                 rockets.remove(rocket)
-            elif not rocket.is_active():
+            elif not rocket.is_active() or rocket.target_lost():
+                ch = rocket_sfx_channels.pop(id(rocket), None)
+                if ch is not None:
+                    ch.stop()
                 rockets.remove(rocket)
 
         # --- ОБНОВЛЕНИЕ ВЗРЫВОВ ---
@@ -1775,6 +1787,9 @@ def main():
             warden.set_sector(w_sector)
 
             warden.update(camera_rect=camera)
+            # Столкновение Стража с астероидом — звук impact
+            if sfx.get('impact') and warden.collided_this_frame:
+                _play_distance(sfx, 'impact', warden.x, warden.y, player)
 
             # Собираем осколки от тарана и добавляем в сектор стража
             if warden.pending_fragments:
@@ -1899,6 +1914,9 @@ def main():
                     if h.plasma_sprite is None:
                         h.plasma_sprite = plasma_sprite
                     h.update(target=player)
+                    # Столкновение транспортника с астероидом — звук impact
+                    if sfx.get('impact') and getattr(h, 'collided_this_frame', False):
+                        _play_distance(sfx, 'impact', h.x, h.y, player)
                     # Транспортник исчезает, если игрок в течение минуты его
                     # не сканировал радаром и не преследовал/не обстреливал.
                     if pygame.time.get_ticks() - h.last_attention_time > h.vanishing_timeout:
@@ -1918,7 +1936,15 @@ def main():
 
                 if hasattr(obj, 'update') and not paused:
                     if isinstance(obj, DestroyerShip):
+                        _prev_bullet_count = len(obj.bullets)
                         obj.update(target=player)
+                        # Столкновение истребителя с астероидом — звук impact
+                        if sfx.get('impact') and getattr(obj, 'collided_this_frame', False):
+                            _play_distance(sfx, 'impact', obj.x, obj.y, player)
+                        # Истребитель выстрелил — звук лазера laser1 с громкостью
+                        # по расстоянию до корабля игрока.
+                        if len(obj.bullets) > _prev_bullet_count and sfx.get('laser1'):
+                            _play_distance(sfx, 'laser1', obj.x, obj.y, player)
                         # Истребитель погиб при столкновении с астероидом
                         # (не от ракеты) — распадается на осколки, как после
                         # попадания ракетой.
@@ -1957,6 +1983,12 @@ def main():
                                 _play_distance(sfx, 'amoeba_move', obj.x, obj.y, player)
                     else:
                         obj.update()
+                        # Столкновение разведчика/другого корабля с астероидом —
+                        # звук impact (кроме амёбы, у неё нет этого флага).
+                        if (sfx.get('impact')
+                                and getattr(obj, 'collided_this_frame', False)
+                                and not isinstance(obj, SpaceAmoeba)):
+                            _play_distance(sfx, 'impact', obj.x, obj.y, player)
 
                 show_highlight = False
                 if (hasattr(obj, 'x') and hasattr(obj, 'y') and hasattr(obj, 'highlight_radius')):

@@ -200,6 +200,7 @@ class CargoHauler:
         self.last_attention_time = pygame.time.get_ticks()
 
     def update(self, dt_ms=0, target=None):
+        self.collided_this_frame = False
         if self.is_destroyed:
             self._drift_destroyed()
             return
@@ -418,6 +419,7 @@ class CargoHauler:
             if getattr(ast, "marked_for_removal", False):
                 continue
             if r.colliderect(ast.rect):
+                self.collided_this_frame = True
                 # Отталкиваем астероид и слегка меняем курс, но не останавливаемся
                 self.apply_impulse_to(ast, self.collision_force)
                 self.velocity *= 0.7
