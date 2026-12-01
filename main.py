@@ -87,19 +87,46 @@ def _make_sound(mode, seconds=0.12, freq=440):
         return None
 
 
+def _load_sfx():
+    """Загружает звуковые эффекты из папки assets/sounds (файлы .ogg).
+    Возвращает словарь {ключ: pygame.mixer.Sound}. При недоступности аудио —
+    пустой словарь (игра работает без звука)."""
+    sfx = {}
+    try:
+        pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=256)
+    except Exception:
+        return sfx
+    base_dir = os.path.join("assets", "sounds")
+    mapping = {
+        'shoot': 'laser.ogg',
+        'shoot_small': 'laser_small.ogg',
+        'hit': 'impact_asteroid.ogg',
+        'hit_ship': 'impact_ship.ogg',
+        'boom': 'explosion1.ogg',
+        'boom2': 'explosion2.ogg',
+        'boom_low': 'explosion_low.ogg',
+        'amoeba': 'amoeba.ogg',
+        'rocket': 'rocket_thrust.ogg',
+        'engine': 'engine.ogg',
+        'collect': 'collect.ogg',
+        'ui_click': 'ui_click.ogg',
+        'game_over': 'game_over.ogg',
+    }
+    for key, fname in mapping.items():
+        path = os.path.join(base_dir, fname)
+        try:
+            snd = pygame.mixer.Sound(path)
+            snd.set_volume(0.6)
+            sfx[key] = snd
+        except Exception:
+            pass
+    return sfx
+
+
 def main():
     pygame.init()
     # Аудио (если устройство доступно) — звук выстрелов, столкновений и взрывов
-    try:
-        pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=256)
-        audio_ok = True
-    except Exception:
-        audio_ok = False
-    sfx = {}
-    if audio_ok:
-        sfx['shoot'] = _make_sound('shoot', 0.10, 700)
-        sfx['hit'] = _make_sound('hit', 0.08, 120)
-        sfx['boom'] = _make_sound('boom', 0.25, 60)
+    sfx = _load_sfx()
     screen = pygame.display.set_mode((CAMERA_WIDTH, CAMERA_HEIGHT))
     pygame.display.set_caption('Stellar Horizons - Asteroid Belt')
     clock = pygame.time.Clock()
@@ -1091,6 +1118,8 @@ def main():
                                 needed_amount = needed_percent * REPAIR_COST_PER_PERCENT
 
                                 repair_menu_active = True
+                                if sfx.get('ui_click'):
+                                    sfx['ui_click'].play()
                                 repair_target_module = clicked_module
                                 repair_needed_amount = needed_amount
                                 print(
@@ -1104,6 +1133,8 @@ def main():
                             if ui_target_sector and wreck in ui_target_sector.objects:
                                 ui_target_sector.objects.remove(wreck)
                             ui_active = False
+                            if sfx.get('collect'):
+                                sfx['collect'].play()
                             print("[ACTION] Обломок разобран на ресурсы")
 
                         # --- НОВАЯ ЛОГИКА: КНОПКА "СЕСТЬ ЗА ШТУРВАЛ" ---
@@ -1159,6 +1190,8 @@ def main():
                 active_ship.rotate(1)
             if keys[pygame.K_UP] or keys[pygame.K_w]:
                 active_ship.accelerate()
+                if sfx.get('engine'):
+                    sfx['engine'].play()
 
             # Стрельба (важно: метод shoot должен быть у обоих классов!)
             # Если у StaticShip нет метода shoot, скопируй логику из PlayerShip или оставь только для игрока
@@ -1477,6 +1510,8 @@ def main():
                 )
                 rocket.set_sprites(rocket_sprites)
                 rockets.append(rocket)
+                if sfx.get('rocket'):
+                    sfx['rocket'].play()
 
         # ВАЖНО: Вызываем update игрока, передавая список объектов.
         hit_asteroid = player.update(world_objects=check_objects)
@@ -1484,6 +1519,8 @@ def main():
         if player.is_destroyed and game_over_state == 0:
             game_over_state = 1
             game_over_start_time = pygame.time.get_ticks()
+            if sfx.get('game_over'):
+                sfx['game_over'].play()
 
         if game_over_state == 1:
             elapsed = (pygame.time.get_ticks() - game_over_start_time) / 1000.0
@@ -1559,6 +1596,8 @@ def main():
                 if isinstance(obj, (SpaceAmoeba, CargoHauler)) and not obj.is_destroyed:
                     if bullet.rect.colliderect(obj.rect):
                         hit_target = obj
+                        if isinstance(obj, SpaceAmoeba) and sfx.get('amoeba'):
+                            sfx['amoeba'].play()
                         was_destroyed = hit_target.is_destroyed
                         hit_target.take_damage(bullet.damage)
                         if bullet in player.bullets:
