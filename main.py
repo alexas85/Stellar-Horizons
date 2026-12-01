@@ -118,14 +118,14 @@ def main():
         bullet_sprite = pygame.Surface((16, 16))
         bullet_sprite.fill((255, 0, 0))
 
-    # Светящийся плазменный шар для ответного огня транспортников
-    plasma_size = 22
+    # Светящийся плазменный шар для ответного огня транспортников (вдвое меньше)
+    plasma_size = 11
     plasma_sprite = pygame.Surface((plasma_size, plasma_size), pygame.SRCALPHA)
     plasma_sprite.fill((0, 0, 0, 0))
     # Ядро — яркое свечение (голубовато-белое)
-    pygame.draw.circle(plasma_sprite, (255, 255, 255, 255), (11, 11), 4)
-    pygame.draw.circle(plasma_sprite, (140, 220, 255, 220), (11, 11), 7)
-    pygame.draw.circle(plasma_sprite, (70, 140, 255, 140), (11, 11), 10)
+    pygame.draw.circle(plasma_sprite, (255, 255, 255, 255), (5, 5), 2)
+    pygame.draw.circle(plasma_sprite, (140, 220, 255, 220), (5, 5), 3)
+    pygame.draw.circle(plasma_sprite, (70, 140, 255, 140), (5, 5), 5)
 
     trail_path = "assets/projectiles/trail_roket01.png"
     trail_sprite = None

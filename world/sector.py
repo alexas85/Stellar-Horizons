@@ -130,45 +130,55 @@ class Sector:
             print(f"[DEBUG] Комната ({self.x},{self.y}): сгенерировано {len(self.asteroids)} астероидов mod04")
             return
 
-        # --- СПЕЦИАЛЬНАЯ ЛОГИКА ДЛЯ КОМНАТЫ (0, 1): широкий пучок ---
+        # --- СПЕЦИАЛЬНАЯ ЛОГИКА ДЛЯ КОМНАТЫ (0, 1): три отдельных пучка астероидов ---
         if self.x == 0 and self.y == 1:
             room_center_x = self.x * ROOM_WIDTH + ROOM_WIDTH // 2
             room_center_y = self.y * ROOM_HEIGHT + ROOM_HEIGHT // 2
 
-            cluster_radius = 900
-            cluster_count = 80
+            # Вместо одного широкого пучка из 80 астероидов делаем три пучка
+            # в разных углах/частях комнаты, в каждом в 3 раза меньше астероидов.
+            cluster_radius = 320
+            per_cluster = 80 // 3  # ~26-27 астероидов на пучок
+            cluster_offsets = [
+                (-1, -1),  # верх-лево
+                (1, -1),   # верх-право
+                (0, 1),    # низ-центр
+            ]
 
-            for _ in range(cluster_count):
-                angle = random.uniform(0, 2 * math.pi)
-                dist = random.uniform(0, cluster_radius)
-                ax = room_center_x + math.cos(angle) * dist
-                ay = room_center_y + math.sin(angle) * dist
+            for (ox, oy) in cluster_offsets:
+                cx = room_center_x + ox * ROOM_WIDTH * 0.25
+                cy = room_center_y + oy * ROOM_HEIGHT * 0.25
+                for _ in range(per_cluster):
+                    angle = random.uniform(0, 2 * math.pi)
+                    dist = random.uniform(0, cluster_radius)
+                    ax = cx + math.cos(angle) * dist
+                    ay = cy + math.sin(angle) * dist
 
-                collision = False
-                for existing in self.asteroids:
-                    min_dist = max(existing.size_px // 2, 32)
-                    if math.hypot(ax - existing.x, ay - existing.y) < min_dist * 2:
-                        collision = True
-                        break
+                    collision = False
+                    for existing in self.asteroids:
+                        min_dist = max(existing.size_px // 2, 32)
+                        if math.hypot(ax - existing.x, ay - existing.y) < min_dist * 2:
+                            collision = True
+                            break
 
-                if not collision:
-                    sprite_key, (sprite, size_px) = random.choice(items)
-                    rot_speed = random.uniform(-0.02, 0.02)
-                    mass = self.calculate_mass(size_px)
+                    if not collision:
+                        sprite_key, (sprite, size_px) = random.choice(items)
+                        rot_speed = random.uniform(-0.02, 0.02)
+                        mass = self.calculate_mass(size_px)
 
-                    new_asteroid = Asteroid(
-                        sprite=sprite,
-                        x=ax, y=ay,
-                        angle=random.uniform(0, 2 * math.pi),
-                        rotation_speed=rot_speed,
-                        orbit_center=None,
-                        orbit_radius=0,
-                        orbit_speed=0,
-                        size_px=size_px,
-                        type_key=sprite_key,
-                        mass=mass
-                    )
-                    self.asteroids.append(new_asteroid)
+                        new_asteroid = Asteroid(
+                            sprite=sprite,
+                            x=ax, y=ay,
+                            angle=random.uniform(0, 2 * math.pi),
+                            rotation_speed=rot_speed,
+                            orbit_center=None,
+                            orbit_radius=0,
+                            orbit_speed=0,
+                            size_px=size_px,
+                            type_key=sprite_key,
+                            mass=mass
+                        )
+                        self.asteroids.append(new_asteroid)
 
             # --- РАЗВЕДЧИКИ В КОМНАТЕ (0, 1) ---
             if self.x == 0 and self.y == 1:
@@ -203,7 +213,7 @@ class Sector:
                     self.objects.append(scout)
                 print(f"[DEBUG] {scout_count} разведчиков добавлено в комнату ({self.x}, {self.y})")
             self.is_generated = True
-            print(f"[DEBUG] Комната (0,1): сгенерировано {len(self.asteroids)} астероидов в пучке R=400")
+            print(f"[DEBUG] Комната (0,1): сгенерировано {len(self.asteroids)} астероидов (3 пучка)")
             return
 
         # --- ОБЫЧНАЯ ЛОГИКА (все остальные комнаты) ---

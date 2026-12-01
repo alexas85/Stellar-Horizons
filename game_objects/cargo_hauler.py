@@ -99,6 +99,8 @@ class CargoHauler:
         self.plasma_cooldown = 0
         self.plasma_cooldown_time = 700   # мс между выстрелами
         self.plasma_range = 600           # дистанция ответного огня
+        # Мелкие яркие шарики, на которые плазма разрывается у цели
+        self.plasma_splashes = []
 
         # Состояние побега после потери товарища
         self.fleeing = False      # True, когда транспортник спасается бегством
@@ -225,11 +227,13 @@ class CargoHauler:
                 self.is_thrusting = True
                 self._finish_motion()
                 self._update_bullets(target)
+                self._update_plasma_splashes()
                 return
 
         # Нормальное движение: летим по постоянному курсу, облетая препятствия
         self._normal_flight()
         self._update_bullets(target)
+        self._update_plasma_splashes()
 
     def _normal_flight(self):
         # Базовый курс — постоянное направление (для группы — общий курс группы)
@@ -281,20 +285,73 @@ class CargoHauler:
         return base_angle
 
     def _update_bullets(self, target):
-        """Обновляет плазменные пули транспортника: движутся, попадают в игрока, гаснут."""
+        """Обновляет плазменные пули транспортника: движутся, при подходе к
+        игроку ближе 30px разрываются на мелкие яркие шарики (как после
+        уничтожения амёбы), игрок теряет HP и его разворачивает на 5–10°."""
         if not self.bullets:
             return
         for b in self.bullets[:]:
             b.update()
             hit = False
             if target is not None and not target.is_destroyed:
-                tr = pygame.Rect(0, 0, target.rect.width, target.rect.height)
-                tr.center = (int(target.x), int(target.y))
-                if b.rect.colliderect(tr):
+                dx = target.x - b.x
+                dy = target.y - b.y
+                # Плазма доходит до ~30px до цели и разрывается на шарики
+                if dx * dx + dy * dy <= 30 * 30:
+                    self._explode_plasma(b.x, b.y)
                     target.take_damage(b.damage)
+                    # Сбиваем управление: разворачиваем корабль игрока на 5–10°
+                    if hasattr(target, 'angle'):
+                        target.angle += random.uniform(5, 10) * random.choice([-1, 1])
+                        if target.angle > 360:
+                            target.angle -= 360
+                        elif target.angle < 0:
+                            target.angle += 360
                     hit = True
             if hit or not b.is_active():
                 self.bullets.remove(b)
+
+    def _explode_plasma(self, x, y):
+        """Разрывает плазму на мелкие яркие голубые шарики (как осколки после
+        уничтожения амёбы): разлетаются и растворяются."""
+        for _ in range(random.randint(8, 12)):
+            ang = random.uniform(0, 2 * math.pi)
+            spd = random.uniform(3.0, 7.0)
+            self.plasma_splashes.append({
+                'x': x, 'y': y,
+                'radius': random.uniform(2.0, 4.0),
+                'alpha': 255.0,
+                'fade_speed': random.uniform(50.0, 90.0),
+                'drift_x': math.cos(ang) * spd,
+                'drift_y': math.sin(ang) * spd,
+            })
+
+    def _update_plasma_splashes(self):
+        """Двигает и растворяет осколки-шарики после взрыва плазмы."""
+        if not self.plasma_splashes:
+            return
+        dt = 0.016
+        for c in self.plasma_splashes[:]:
+            c['alpha'] -= c['fade_speed'] * dt
+            c['x'] += c['drift_x'] * dt
+            c['y'] += c['drift_y'] * dt
+            if c['alpha'] <= 0:
+                self.plasma_splashes.remove(c)
+
+    def _draw_plasma_splashes(self, surface, camera):
+        """Рисует мелкие яркие голубые шарики после взрыва плазмы."""
+        cam_x, cam_y = camera.x, camera.y
+        for c in self.plasma_splashes:
+            if c['alpha'] <= 0:
+                continue
+            px = int(c['x'] - cam_x)
+            py = int(c['y'] - cam_y)
+            r = max(1, int(c['radius']))
+            alpha = max(0, int(c['alpha']))
+            # Яркий голубой с прозрачностью
+            ball = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+            pygame.draw.circle(ball, (0, 255, 255, alpha), (r + 1, r + 1), r)
+            surface.blit(ball, (px - r - 1, py - r - 1))
 
     def _finish_motion(self):
         self.velocity *= SHIP_FRICTION
@@ -428,6 +485,29 @@ class CargoHauler:
         rotated = pygame.transform.rotate(self.original_image, -self.angle)
         rect = rotated.get_rect(center=(int(draw_x), int(draw_y)))
         surface.blit(rotated, rect)
-        # Плазменные выстрелы — светящиеся шары над кораблём
-        for b in self.bullets:
-            b.draw(surface, camera)
+        # Плазменные выстрелы — светящиеся шары меньше, переливаются от
+        # голубого к ярко-голубому по мере полёта.
+        for i, b in enumerate(self.bullets):
+            self._draw_plasma_ball(surface, camera, b, i)
+        # Мелкие яркие шарики после разрыва плазмы у цели
+        self._draw_plasma_splashes(surface, camera)
+
+    def _draw_plasma_ball(self, surface, camera, b, index):
+        """Рисует маленький плазменный шар с переливом от голубого к ярко-голубому."""
+        cam_x, cam_y = camera.x, camera.y
+        px = int(b.x - cam_x)
+        py = int(b.y - cam_y)
+        # Фаза перелива — меняется со временем полёта пули
+        phase = (b.distance_traveled * 0.08 + index * 0.7)
+        pulse = (math.sin(phase) + 1) / 2  # 0..1
+        # Смешиваем голубой (60,180,255) ↔ ярко-голубой (0,255,255)
+        r = int(60 * (1 - pulse))
+        g = int(180 + (255 - 180) * pulse)
+        bb = 255
+        # Небольшие яркие шарики (в 2 раза меньше)
+        glow_r = 5 + int(1.5 * pulse)
+        core_r = 2
+        ball = pygame.Surface((glow_r * 2 + 2, glow_r * 2 + 2), pygame.SRCALPHA)
+        pygame.draw.circle(ball, (r, g, bb, 255), (glow_r + 1, glow_r + 1), core_r)
+        pygame.draw.circle(ball, (r, g, bb, 150), (glow_r + 1, glow_r + 1), glow_r)
+        surface.blit(ball, (px - glow_r - 1, py - glow_r - 1))

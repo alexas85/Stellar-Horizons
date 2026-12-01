@@ -48,10 +48,10 @@ class WorldGenerator:
                     planet_sprite=planet_sprite,
                     station_sprite=station_sprite
                 )
-            # Космические амёбы в секторе (0, 1) — 2-4 штуки, случайные позиции
+            # Космические амёбы в секторе (0, 1) — несколько штук, случайные позиции
             if x == 0 and y == 1:
                 margin = 80  # радиус амёбы, чтобы не появлялась вплотную к стенкам
-                amoeba_count = random.randint(2, 4)
+                amoeba_count = random.randint(2, 4) + 3  # ещё 3 амёбы сверх базовых
                 for _ in range(amoeba_count):
                     # Разводим амёбы, чтобы не появлялись друг на друге
                     ax = random.randint(0 + margin, ROOM_WIDTH - margin)

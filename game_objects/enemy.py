@@ -57,6 +57,11 @@ class ScoutShip:
         self.amoeba_approach_dist = 150    # на таком расстоянии разворачиваемся
         self.amoeba_retreat_dist = 400     # отступаем на эту дистанцию
         self.amoeba_retreating = False     # True = фаза отступления
+        # Разведчик улетает, если амёба стоит в пучке астероидов
+        self.amoeba_cluster_ast_range = 220  # радиус «пучка» вокруг амёбы
+        self.amoeba_cluster_min = 5          # столько астероидов рядом = пучок
+        self.amoeba_fleeing = False          # True = развернулся и улетает
+        self.amoeba_flee_timer = 0           # мс, пока лететь прочь
 
         # Облёт препятствий
         self.obstacle_scan_range = 450  # видит астероиды дальше
@@ -386,6 +391,23 @@ class ScoutShip:
             if hit or not b.is_active():
                 self.bullets.remove(b)
 
+    def _is_amoeba_in_cluster(self, amoeba):
+        """True, если вокруг амёбы много астероидов (она в пучке)."""
+        if self.sector is None or not hasattr(self.sector, 'asteroids'):
+            return False
+        count = 0
+        r2 = self.amoeba_cluster_ast_range ** 2
+        for ast in self.sector.asteroids:
+            if getattr(ast, 'marked_for_removal', False):
+                continue
+            dx = ast.x - amoeba.x
+            dy = ast.y - amoeba.y
+            if dx * dx + dy * dy <= r2:
+                count += 1
+                if count >= self.amoeba_cluster_min:
+                    return True
+        return False
+
     def _update_amoeba_combat(self):
         """Боевой манёвр против амёбы: подлёт → стрельба → разворот на близкой
         дистанции → отход на 400px → возврат, пока амёба не уничтожена."""
@@ -404,10 +426,41 @@ class ScoutShip:
         dist = math.hypot(dx, dy)
         target_angle = math.degrees(math.atan2(dy, dx))
 
-        # Стреляем в амёбу
-        self.shoot(amoeba.x, amoeba.y)
+        # Амёба в пучке астероидов — разведчик разворачивается и улетает в сторону
+        if self._is_amoeba_in_cluster(amoeba):
+            self.amoeba_fleeing = True
+            self.amoeba_flee_timer = 1800  # улетаем на ~1.8 с
+            self.amoeba_retreating = False
 
-        if self.amoeba_retreating:
+        if self.amoeba_fleeing:
+            # Летим прочь от амёбы (~в сторону от неё), не стреляя
+            flee_angle = math.degrees(math.atan2(-dy, -dx))
+            self.rotate_towards(flee_angle)
+            rad = math.radians(self.angle)
+            direction = pygame.math.Vector2(math.cos(rad), math.sin(rad))
+            self.velocity += direction * (SHIP_ACCELERATION * GAME_SPEED)
+            if self.velocity.length() > self.max_speed:
+                self.velocity.scale_to_length(self.max_speed)
+            self.is_thrusting = True
+            self.amoeba_flee_timer -= 16
+            if self.amoeba_flee_timer <= 0:
+                self.amoeba_fleeing = False
+                self.amoeba_target = None
+                self.state = 'PICK_NEW'
+        elif not self.amoeba_retreating:
+            # Фаза атаки: летим к амёбе, стреляя. На близкой дистанции
+            # разворачиваемся и отходим.
+            self.shoot(amoeba.x, amoeba.y)
+            self.rotate_towards(target_angle)
+            rad = math.radians(self.angle)
+            direction = pygame.math.Vector2(math.cos(rad), math.sin(rad))
+            self.velocity += direction * (SHIP_ACCELERATION * GAME_SPEED)
+            if self.velocity.length() > self.max_speed:
+                self.velocity.scale_to_length(self.max_speed)
+            self.is_thrusting = True
+            if dist <= self.amoeba_approach_dist:
+                self.amoeba_retreating = True
+        elif self.amoeba_retreating:
             # Фаза отступления: летим прочь от амёбы, пока не удалимся на 400px,
             # затем снова атакуем.
             if dist >= self.amoeba_retreat_dist:
